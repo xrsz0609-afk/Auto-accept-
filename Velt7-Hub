@@ -1,0 +1,376 @@
+-- ══════════════════════════════════════════════════════════════════════════
+--  VELT7 HUB AUTO ACCEPT
+--  Auto-accepts trade requests and ready-buttons.
+--  UI: compact neon, auto-starts on load, shows live trade status.
+-- ══════════════════════════════════════════════════════════════════════════
+print("successfully loaded")
+
+local Players            = game:GetService("Players")
+local RunService         = game:GetService("RunService")
+local TweenService       = game:GetService("TweenService")
+local UserInputService   = game:GetService("UserInputService")
+local LP                 = Players.LocalPlayer
+local PG                 = LP:WaitForChild("PlayerGui")
+
+-- ── Colours ────────────────────────────────────────────────────────────────
+local C = {
+    BG      = Color3.fromRGB(6,  6,  10),
+    CARD    = Color3.fromRGB(12, 12, 20),
+    CARD2   = Color3.fromRGB(18, 18, 30),
+    NEON    = Color3.fromRGB(80, 200, 255),   -- cyan neon accent
+    NEON2   = Color3.fromRGB(140, 80, 255),   -- purple neon secondary
+    GREEN   = Color3.fromRGB(60, 230, 120),
+    RED_C   = Color3.fromRGB(220, 50, 70),
+    WHITE   = Color3.fromRGB(240, 240, 255),
+    DIM     = Color3.fromRGB(100, 100, 130),
+    BORDER  = Color3.fromRGB(50,  50,  80),
+}
+
+local function addCorner(inst, r)
+    local c = Instance.new("UICorner", inst)
+    c.CornerRadius = UDim.new(0, r or 8)
+end
+local function addStroke(inst, col, thick, trans)
+    local s = Instance.new("UIStroke", inst)
+    s.Color = col or C.NEON
+    s.Thickness = thick or 1.5
+    s.Transparency = trans or 0
+    return s
+end
+local function glow(inst, col, thick)
+    -- outer glow: larger UIStroke with high transparency
+    local s = Instance.new("UIStroke", inst)
+    s.Color = col or C.NEON
+    s.Thickness = thick or 4
+    s.Transparency = 0.82
+    return s
+end
+
+-- ── State ──────────────────────────────────────────────────────────────────
+local inTrade       = false   -- true when TradeLiveTrade is visible
+local totalAccepted = 0       -- count of trade requests accepted
+
+-- ── GUI ────────────────────────────────────────────────────────────────────
+local gui = Instance.new("ScreenGui")
+gui.Name = "Ramufeld7AutoAccept"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 25
+gui.Parent = PG
+
+-- Main panel: 210 × 140
+local PW, PH = 210, 140
+local panel = Instance.new("Frame", gui)
+panel.Name = "Panel"
+panel.Size = UDim2.new(0, PW, 0, PH)
+panel.Position = UDim2.new(1, -(PW+12), 0, 12)   -- top-right corner
+panel.BackgroundColor3 = C.BG
+panel.BorderSizePixel = 0
+panel.Active = true
+panel.ClipsDescendants = false
+addCorner(panel, 12)
+addStroke(panel, C.NEON, 1.5, 0)
+glow(panel, C.NEON, 5)
+
+-- Drag
+do
+    local drag, ds, sp = false, nil, nil
+    panel.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1
+        or inp.UserInputType == Enum.UserInputType.Touch then
+            drag = true; ds = inp.Position; sp = panel.Position
+            inp.Changed:Connect(function()
+                if inp.UserInputState == Enum.UserInputState.End then drag = false end
+            end)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(inp)
+        if drag and (inp.UserInputType == Enum.UserInputType.MouseMovement
+        or inp.UserInputType == Enum.UserInputType.Touch) then
+            local d = inp.Position - ds
+            panel.Position = UDim2.new(sp.X.Scale, sp.X.Offset+d.X,
+                                        sp.Y.Scale, sp.Y.Offset+d.Y)
+        end
+    end)
+end
+
+-- ── Header bar ─────────────────────────────────────────────────────────────
+local hdr = Instance.new("Frame", panel)
+hdr.Size = UDim2.new(1, 0, 0, 36)
+hdr.BackgroundColor3 = C.CARD
+hdr.BorderSizePixel = 0
+addCorner(hdr, 12)
+-- patch bottom corners
+local hfix = Instance.new("Frame", hdr)
+hfix.Size = UDim2.new(1, 0, 0, 12)
+hfix.Position = UDim2.new(0, 0, 1, -12)
+hfix.BackgroundColor3 = C.CARD
+hfix.BorderSizePixel = 0
+
+-- Neon dot indicator (left of title)
+local dot = Instance.new("Frame", hdr)
+dot.Size = UDim2.new(0, 8, 0, 8)
+dot.Position = UDim2.new(0, 10, 0.5, -4)
+dot.BackgroundColor3 = C.GREEN
+dot.BorderSizePixel = 0
+addCorner(dot, 4)
+
+-- Pulse the dot
+local function pulseDot()
+    TweenService:Create(dot, TweenInfo.new(0.7, Enum.EasingStyle.Sine,
+        Enum.EasingDirection.InOut, -1, true),
+        {BackgroundTransparency = 0.6}):Play()
+end
+pulseDot()
+
+-- Title
+local titleL = Instance.new("TextLabel", hdr)
+titleL.Size = UDim2.new(1, -50, 1, 0)
+titleL.Position = UDim2.new(0, 24, 0, 0)
+titleL.BackgroundTransparency = 1
+titleL.Text = "VELT7 HUB"
+titleL.TextColor3 = C.WHITE
+titleL.Font = Enum.Font.GothamBlack
+titleL.TextSize = 14
+titleL.TextXAlignment = Enum.TextXAlignment.Left
+
+-- Neon underline on title text
+local underline = Instance.new("Frame", hdr)
+underline.Size = UDim2.new(0, 90, 0, 2)
+underline.Position = UDim2.new(0, 24, 1, -3)
+underline.BackgroundColor3 = C.NEON
+underline.BorderSizePixel = 0
+addCorner(underline, 1)
+
+-- Subtitle
+local subL = Instance.new("TextLabel", hdr)
+subL.Size = UDim2.new(1, -50, 0, 10)
+subL.Position = UDim2.new(0, 24, 0, 22)
+subL.BackgroundTransparency = 1
+subL.Text = "AUTO ACCEPT  •  ACTIVE"
+subL.TextColor3 = C.NEON
+subL.Font = Enum.Font.GothamBold
+subL.TextSize = 8
+subL.TextXAlignment = Enum.TextXAlignment.Left
+
+-- ── Trade status pill ───────────────────────────────────────────────────────
+local pill = Instance.new("Frame", panel)
+pill.Size = UDim2.new(1, -20, 0, 28)
+pill.Position = UDim2.new(0, 10, 0, 42)
+pill.BackgroundColor3 = C.CARD2
+pill.BorderSizePixel = 0
+addCorner(pill, 8)
+addStroke(pill, C.BORDER, 1, 0.3)
+
+local pillIcon = Instance.new("TextLabel", pill)
+pillIcon.Size = UDim2.new(0, 22, 1, 0)
+pillIcon.Position = UDim2.new(0, 6, 0, 0)
+pillIcon.BackgroundTransparency = 1
+pillIcon.Text = "⇄"
+pillIcon.TextColor3 = C.DIM
+pillIcon.Font = Enum.Font.GothamBold
+pillIcon.TextSize = 14
+
+local pillLabel = Instance.new("TextLabel", pill)
+pillLabel.Size = UDim2.new(1, -60, 1, 0)
+pillLabel.Position = UDim2.new(0, 30, 0, 0)
+pillLabel.BackgroundTransparency = 1
+pillLabel.Text = "NO TRADE"
+pillLabel.TextColor3 = C.DIM
+pillLabel.Font = Enum.Font.GothamBold
+pillLabel.TextSize = 12
+pillLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+local pillBadge = Instance.new("TextLabel", pill)
+pillBadge.Size = UDim2.new(0, 42, 0, 18)
+pillBadge.Position = UDim2.new(1, -48, 0.5, -9)
+pillBadge.BackgroundColor3 = C.CARD
+pillBadge.BorderSizePixel = 0
+pillBadge.Text = "IDLE"
+pillBadge.TextColor3 = C.DIM
+pillBadge.Font = Enum.Font.GothamBold
+pillBadge.TextSize = 9
+addCorner(pillBadge, 5)
+
+-- Update pill visuals based on trade state
+local pillStroke = addStroke(pill, C.BORDER, 1, 0.3)
+local function updatePill(trading)
+    inTrade = trading
+    if trading then
+        pillLabel.Text = "IN TRADE"
+        pillLabel.TextColor3 = C.GREEN
+        pillIcon.TextColor3 = C.GREEN
+        pillBadge.Text = "LIVE"
+        pillBadge.TextColor3 = C.GREEN
+        pillBadge.BackgroundColor3 = Color3.fromRGB(10, 40, 20)
+        TweenService:Create(pillStroke, TweenInfo.new(0.2), {Color=C.GREEN, Transparency=0}):Play()
+        TweenService:Create(pill, TweenInfo.new(0.2), {BackgroundColor3=Color3.fromRGB(8,22,14)}):Play()
+    else
+        pillLabel.Text = "NO TRADE"
+        pillLabel.TextColor3 = C.DIM
+        pillIcon.TextColor3 = C.DIM
+        pillBadge.Text = "IDLE"
+        pillBadge.TextColor3 = C.DIM
+        pillBadge.BackgroundColor3 = C.CARD
+        TweenService:Create(pillStroke, TweenInfo.new(0.2), {Color=C.BORDER, Transparency=0.3}):Play()
+        TweenService:Create(pill, TweenInfo.new(0.2), {BackgroundColor3=C.CARD2}):Play()
+    end
+end
+
+-- ── Stats row ───────────────────────────────────────────────────────────────
+local statsRow = Instance.new("Frame", panel)
+statsRow.Size = UDim2.new(1, -20, 0, 24)
+statsRow.Position = UDim2.new(0, 10, 0, 76)
+statsRow.BackgroundColor3 = C.CARD2
+statsRow.BorderSizePixel = 0
+addCorner(statsRow, 7)
+
+local statsIcon = Instance.new("TextLabel", statsRow)
+statsIcon.Size = UDim2.new(0, 22, 1, 0)
+statsIcon.Position = UDim2.new(0, 6, 0, 0)
+statsIcon.BackgroundTransparency = 1
+statsIcon.Text = "✓"
+statsIcon.TextColor3 = C.NEON2
+statsIcon.Font = Enum.Font.GothamBold
+statsIcon.TextSize = 13
+
+local statsLabel = Instance.new("TextLabel", statsRow)
+statsLabel.Size = UDim2.new(1, -30, 1, 0)
+statsLabel.Position = UDim2.new(0, 26, 0, 0)
+statsLabel.BackgroundTransparency = 1
+statsLabel.Text = "Accepted: 0"
+statsLabel.TextColor3 = C.DIM
+statsLabel.Font = Enum.Font.GothamBold
+statsLabel.TextSize = 11
+statsLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+local function bumpAccepted()
+    totalAccepted = totalAccepted + 1
+    statsLabel.Text = "Accepted: " .. totalAccepted
+    -- flash neon
+    TweenService:Create(statsLabel, TweenInfo.new(0.1), {TextColor3=C.NEON}):Play()
+    task.delay(0.4, function()
+        TweenService:Create(statsLabel, TweenInfo.new(0.3), {TextColor3=C.DIM}):Play()
+    end)
+end
+
+-- ── Bottom neon accent bar ───────────────────────────────────────────────────
+local accentBar = Instance.new("Frame", panel)
+accentBar.Size = UDim2.new(1, -20, 0, 3)
+accentBar.Position = UDim2.new(0, 10, 1, -10)
+accentBar.BackgroundColor3 = C.NEON
+accentBar.BorderSizePixel = 0
+addCorner(accentBar, 2)
+-- shimmer the accent bar
+TweenService:Create(accentBar, TweenInfo.new(1.8, Enum.EasingStyle.Sine,
+    Enum.EasingDirection.InOut, -1, true),
+    {BackgroundColor3 = C.NEON2}):Play()
+
+-- ── Close button (top-right of panel) ──────────────────────────────────────
+local xBtn = Instance.new("TextButton", panel)
+xBtn.Size = UDim2.new(0, 22, 0, 22)
+xBtn.Position = UDim2.new(1, -26, 0, 7)
+xBtn.BackgroundColor3 = C.CARD2
+xBtn.BorderSizePixel = 0
+xBtn.Text = "×"
+xBtn.TextColor3 = C.DIM
+xBtn.Font = Enum.Font.GothamBold
+xBtn.TextSize = 14
+xBtn.ZIndex = 10
+addCorner(xBtn, 5)
+xBtn.MouseEnter:Connect(function() xBtn.TextColor3 = C.RED_C end)
+xBtn.MouseLeave:Connect(function() xBtn.TextColor3 = C.DIM end)
+
+local reopenBtn = Instance.new("TextButton", gui)
+reopenBtn.Size = UDim2.new(0, 24, 0, 24)
+reopenBtn.Position = UDim2.new(1, -36, 0, 12)
+reopenBtn.BackgroundColor3 = C.NEON
+reopenBtn.BorderSizePixel = 0
+reopenBtn.Text = "R"
+reopenBtn.TextColor3 = C.BG
+reopenBtn.Font = Enum.Font.GothamBlack
+reopenBtn.TextSize = 12
+reopenBtn.Visible = false
+reopenBtn.ZIndex = 30
+addCorner(reopenBtn, 6)
+
+xBtn.MouseButton1Click:Connect(function()
+    panel.Visible = false; reopenBtn.Visible = true
+end)
+reopenBtn.MouseButton1Click:Connect(function()
+    reopenBtn.Visible = false; panel.Visible = true
+end)
+
+-- ── Trade detection: watch TradeLiveTrade ───────────────────────────────────
+local function watchTradeLive()
+    local tlt = PG:FindFirstChild("TradeLiveTrade")
+    if not tlt then return end
+    local frame = tlt:FindFirstChild("TradeLiveTrade")
+    if not frame then return end
+    -- watch Visible changes
+    frame:GetPropertyChangedSignal("Visible"):Connect(function()
+        updatePill(frame.Visible)
+    end)
+    updatePill(frame.Visible) -- init
+end
+
+PG.ChildAdded:Connect(function(child)
+    if child.Name == "TradeLiveTrade" then
+        task.wait(0.1)
+        watchTradeLive()
+    end
+end)
+task.spawn(watchTradeLive) -- catch if already exists
+
+-- ── Core auto-accept logic (original, untouched) ───────────────────────────
+task.delay(5, function()
+    local function clickYes(prompt)
+        warn(4)
+        local yesButton = prompt:FindFirstChild("Yes", true)
+        if yesButton then
+            if firesignal then
+                warn(5)
+                firesignal(yesButton.Activated)
+            else
+                warn(6)
+                local VIM = game:GetService("VirtualInputManager")
+                local pos = yesButton.AbsolutePosition + (yesButton.AbsoluteSize / 2)
+                VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true,  game, 1)
+                VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 1)
+            end
+            bumpAccepted()
+        end
+    end
+
+    local function Accept()
+        pcall(function()
+            firesignal(PG.TradeLiveTrade.TradeLiveTrade.Other.ReadyButton.Activated)
+        end)
+    end
+
+    task.spawn(function()
+        while task.wait(0.5) do Accept() end
+    end)
+
+    local ok, container = pcall(function()
+        return PG:WaitForChild("DuelsMachinePrompt",30)
+                  :WaitForChild("DuelsMachinePrompt",30)
+    end)
+    if not ok or not container then
+        warn("[Velt7Hub] DuelsMachinePrompt not found")
+        return
+    end
+
+    container.ChildAdded:Connect(function(child)
+        if child.Name == "Prompt" then
+            warn(1)
+            local label = child:FindFirstChild("Label", true)
+            warn(2)
+            if label and label.Text == "Trade Request" then
+                warn(3)
+                clickYes(child)
+            end
+        end
+    end)
+end)
+
+print("[Velt7Hub] Auto Accept UI loaded ✓")
